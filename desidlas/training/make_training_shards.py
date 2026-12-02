@@ -14,15 +14,13 @@ from desidlas.datasets.get_dataset import make_datasets
 from desidlas.dla_cnn import defs
 
 
-SIGHTLINE_GLOB = "/pscratch/sd/t/tanting/retraining/sightlines/**/*.npy"
-OUT_ROOT = "/pscratch/sd/t/tanting/retraining/shards"
 CHUNK_SIZE = 50
 
 
 def parse_args():
     parser = argparse.ArgumentParser(description="Build mid/low training shards from sightlines.")
-    parser.add_argument("--sightline-root", default=os.path.dirname(SIGHTLINE_GLOB.rstrip("*/")))
-    parser.add_argument("--out-root", default=OUT_ROOT)
+    parser.add_argument("--sightline-root", required=True, help="Your prepared sightline directory.")
+    parser.add_argument("--out-root", required=True, help="Your output shard directory.")
     parser.add_argument("--chunk-size", type=int, default=CHUNK_SIZE)
     parser.add_argument("--low-min-s2n", type=float, default=1.0,
                         help="Drop sightlines below this S/N threshold.")

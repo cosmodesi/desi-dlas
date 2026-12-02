@@ -10,9 +10,10 @@ or retrain the three S/N models.
 
 ## Start here: Matterhorn data
 
-You need a NERSC account, a DESI allocation, and access to the shared input
-spectra, QSO catalog, Conda environment and model checkpoints. Those resources
-are stored at NERSC, outside this repository.
+You need a NERSC account, a DESI allocation, and access to the input spectra,
+QSO catalog, Conda environment and model checkpoints. Matterhorn data are not
+publicly released. The examples use `DIR_*` placeholders for site paths;
+fill them with locations you are authorized to access.
 
 ```bash
 git clone --branch main-unified-lowsnr https://github.com/cosmodesi/desi-dlas.git
@@ -21,9 +22,10 @@ module load python
 cp Run_DLAfinder/examples/matterhorn.json "$SCRATCH/matterhorn.json"
 ```
 
-Edit `$SCRATCH/matterhorn.json` to check the input/model paths, environment
-and allocation accounts. Set `run_root` to a new directory under your scratch
-space; `${SCRATCH}` in the JSON expands automatically. Then run from a login node:
+Edit `$SCRATCH/matterhorn.json`: replace every `DIR_*` placeholder with your own
+absolute path, check catalog/checkpoint filenames and allocation accounts, and
+choose a new output directory. The [path guide](Run_DLAfinder/WORKFLOW.md#fill-in-your-paths)
+explains each placeholder. Then run from a login node:
 
 ```bash
 # Prepare sightlines on CPU.

@@ -7,6 +7,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import unittest
@@ -41,7 +42,11 @@ class WorkflowTests(unittest.TestCase):
         roots = set()
         with patch.dict(os.environ, {"SCRATCH": str(self.root)}):
             for path in (REPO / "Run_DLAfinder/examples").glob("*.json"):
-                config = workflow.load_config(path)
+                # Model a collaborator filling the template with absolute paths.
+                filled = re.sub(r"DIR_[A-Z0-9_]+", lambda match: str(self.root / match[0].lower()),
+                                path.read_text())
+                self.config_path.write_text(filled)
+                config = workflow.load_config(self.config_path)
                 roots.add(config["run_root"])
                 args = namespace["parse_args"](workflow.common_args(config))
                 self.assertEqual(args.data_type, config["data_type"])
@@ -50,6 +55,36 @@ class WorkflowTests(unittest.TestCase):
                     self.assertTrue(args.qso_catalog)
                     self.assertFalse(args.use_bal)
         self.assertEqual(len(roots), 4)
+
+    def test_unfilled_templates_stop_before_submission_or_output_creation(self):
+        for path in (REPO / "Run_DLAfinder/examples").glob("*.json"):
+            with self.subTest(template=path.name), \
+                 patch.object(workflow.subprocess, "run") as run, \
+                 self.assertRaisesRegex(ValueError, "Replace DIR_"):
+                workflow.main([str(path), "prepare", "--submit"])
+            run.assert_not_called()
+        for value in ("DIR_MODELS/low1/current", str(self.root / "DIR_MODELS/low1/current")):
+            models = {bucket: str(self.root / bucket / "current") for bucket in workflow.TRAINING}
+            models["low1"] = value
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "Replace DIR_MODELS"):
+                self.load(models=models)
+        self.assertFalse(Path(self.config["run_root"]).exists())
+
+    def test_preparation_scripts_require_explicit_paths(self):
+        for script, input_option in (("make_sightlines_mock.py", "--spectra-root"),
+                                     ("make_training_shards.py", "--sightline-root")):
+            tree = ast.parse((REPO / "desidlas/training" / script).read_text())
+            function = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "parse_args")
+            namespace = {"argparse": argparse, "cpu_count": lambda: 1, "CHUNK_SIZE": 50}
+            exec(compile(ast.Module(body=[function], type_ignores=[]), script, "exec"), namespace)
+            with patch("sys.argv", [script]), contextlib.redirect_stderr(io.StringIO()), \
+                 self.assertRaises(SystemExit) as result:
+                namespace["parse_args"]()
+            self.assertEqual(result.exception.code, 2)
+            with patch("sys.argv", [script, input_option, str(self.root / "input"),
+                                    "--out-root", str(self.root / "output")]):
+                args = namespace["parse_args"]()
+            self.assertEqual(args.out_root, str(self.root / "output"))
 
     def test_invalid_configuration_is_rejected(self):
         for overrides in ({"gpus": 0}, {"gpus": 5}, {"workers": True}, {"unknown": 1},

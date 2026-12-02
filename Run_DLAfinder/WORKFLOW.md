@@ -17,7 +17,7 @@ your own location, such as `$SCRATCH/matterhorn.json`:
 
 | Example | Input |
 | --- | --- |
-| [matterhorn.json](examples/matterhorn.json) | Matterhorn v0 main/dark coadds and the altbal QSO catalog |
+| [matterhorn.json](examples/matterhorn.json) | Matterhorn v0 main/dark coadds and a compatible QSO catalog |
 | [london.json](examples/london.json) | London Y3 v5.9.5, mock-0, jura-124 |
 | [ifaeql.json](examples/ifaeql.json) | IFAE-QL Y3 v1.0.5, mock-0, jura-124 |
 | [saclay.json](examples/saclay.json) | Saclay Y3 v4.7.5, mock-0, juraLy8-124 |
@@ -29,15 +29,37 @@ Check these fields before submitting:
 | `run_root` | A new, writable directory for this dataset and model configuration |
 | `spectra_root` | The directory containing the group/pixel subdirectories |
 | `qso_catalog` | Required for observational data; selected TARGETIDs are matched to the actual coadds |
-| `conda_env` | The shared `CNN_GPU` environment, or a working copy supplied by the maintainer |
+| `conda_env` | Your working scientific environment, such as a `CNN_GPU` copy supplied by the maintainer |
 | `models` | All three checkpoint prefixes, without `.ckpt`; prediction only |
 | `cpu_account`, `gpu_account` | Your allocation accounts; examples use `desi` and `desi_g` |
 | `cpu_time`, `gpu_time`, `train_time` | Wall times for your run; example limits are starting values |
 
-Use absolute paths. `${SCRATCH}` and `~` expand when you submit. The examples
-reference shared project resources; ask the maintainer for access or a copy if
-you cannot read them. `pip install -e .` alone does not install all required
-scientific dependencies. No checkpoint files are included in Git.
+### Fill in your paths
+
+Matterhorn data are not publicly released. The examples omit actual site paths.
+Replace every `DIR_*` placeholder in your local configuration with an absolute
+path you are authorized to use:
+
+| Placeholder | Your replacement |
+| --- | --- |
+| `DIR_MATTERHORN_SPECTRA` | Matterhorn coadd root, above the group/pixel directories |
+| `DIR_LONDON_SPECTRA`, `DIR_IFAEQL_SPECTRA`, `DIR_SACLAY_SPECTRA` | The corresponding mock spectra root |
+| `DIR_QSO_CATALOG` | Directory containing your QSO catalog; also replace `qso_catalog.fits` with its filename |
+| `DIR_CONDA_ENV` | Conda environment directory |
+| `DIR_MODELS` | Model directory; check each low1/low2/mid checkpoint prefix as well |
+| `DIR_OUTPUT` | Writable parent directory for your run outputs |
+
+For example, `DIR_MODELS/low1/current_199999` means the low1 checkpoint below
+your model directory. Supply the actual prefix without `.ckpt`. Replace the
+placeholder text in the JSON; exporting an environment variable with the same
+name does not substitute a bare `DIR_*` token. `${VARIABLE}` and `~` expansion
+remain available if you prefer them.
+
+Keep the filled configuration in your own location, outside the checkout.
+The submit command rejects unfilled placeholders before creating output files
+or calling Slurm. Ask the maintainer for the environment and checkpoint files
+you need; `pip install -e .` alone does not install all scientific dependencies.
+No checkpoint files are included in Git.
 
 Default resources are 64 CPU workers for preparation/shards, four GPUs for
 prediction, and one GPU for each training job. Change `workers`, `gpus` (1–4),
@@ -60,7 +82,8 @@ python3 Run_DLAfinder/run_workflow.py "$SCRATCH/ifaeql.json" predict --submit
 London and Saclay use the same commands with their respective configurations.
 Mock preparation requires spectra, zbest and truth FITS files, and retains the
 truth labels so the sightlines can also be used for training. You no longer
-need to edit `SPECTRA_ROOT` in `make_sightlines_mock.py`.
+need to edit the Python source. Direct calls to `make_sightlines_mock.py` and
+`make_training_shards.py` now require explicit input and output path arguments.
 
 For Matterhorn, use `matterhorn.json` with the same two stages. Its defaults
 select catalog QSOs with `2.1 < z < 5.8` and the existing ZWARN selection.
@@ -167,8 +190,8 @@ confidence cut. The result precedes the separately trained NHI afterburner.
 
 The supplied NERSC checkout was based on
 [`10db3d8`](https://github.com/cosmodesi/desi-dlas/commit/10db3d8403d79f5949b929a525f28371f24f2f93).
-Its mock-input patch changed London to IFAE-QL; both inputs now have explicit
-configuration files. Pull the updated `main-unified-lowsnr` branch to obtain
+Its mock-input patch changed London to IFAE-QL; both inputs now have configuration
+templates with path placeholders. Pull the updated `main-unified-lowsnr` branch to obtain
 this wrapper; the baseline commit alone does not contain it.
 
 For an existing checkout, preserve local changes first, then use

@@ -1,5 +1,7 @@
 #!/bin/bash -l
 # CPU submit script for unified runner (multi-node).
+# Replace every DIR_* literal before sbatch, including log paths below.
+# SBATCH directives do not expand shell variables; create the log directory first.
 
 #SBATCH -C cpu
 #SBATCH -A desi
@@ -7,30 +9,30 @@
 #SBATCH --nodes=12
 #SBATCH --time=02:30:00
 #SBATCH --job-name=DLAfinder_mock_Y3_cpu
-#SBATCH --output=/pscratch/sd/t/tanting/DLAfinder_out/y3_saclay/log/dlaf_cpu_%j.out
-#SBATCH --error=/pscratch/sd/t/tanting/DLAfinder_out/y3_saclay/log/dlaf_cpu_%j.err
+#SBATCH --output=DIR_OUTPUT/log/dlaf_cpu_%j.out
+#SBATCH --error=DIR_OUTPUT/log/dlaf_cpu_%j.err
 
 module load python
-conda activate /global/cfs/cdirs/desi/users/tingtan/conda_envs/CNN_GPU
+conda activate DIR_CONDA_ENV
 
 export OMP_NUM_THREADS=256
 export MKL_NUM_THREADS=256
 export TF_CPP_MIN_LOG_LEVEL=2
 ulimit -n 65535
 
-export RUNNER=/global/u1/t/tanting/DESI_analysis/desi-dlas/Run_DLAfinder/desi_DLAfinder_run.py
-export SCR_OUT=/pscratch/sd/t/tanting/DLAfinder_out/y3_saclay
+export RUNNER=DIR_REPO/Run_DLAfinder/desi_DLAfinder_run.py
+export SCR_OUT=DIR_OUTPUT
 
 DATA_TYPE=mock
-SPECTRA_ROOT=/global/cfs/projectdirs/desi/mocks/lya_forest/london/qq_desi_y3/v5.9.5/mock-0/jura-124/spectra-16
+SPECTRA_ROOT=DIR_LONDON_SPECTRA
 SIGHTLINE_ROOT=$SCR_OUT/sightlines
 LIST_CACHE_ROOT=$SCR_OUT/data
 RELEASE=y3_saclay
 
 # Optional: retrained checkpoints
-# export DESIDLAS_CKPT_LOW1=/global/cfs/cdirs/desi/users/tingtan/DLA_finder/retraining/models/low1/current_199999
-# export DESIDLAS_CKPT_LOW2=//global/cfs/cdirs/desi/users/tingtan/DLA_finder/retraining/models/low2/current_499999
-# export DESIDLAS_CKPT_MID=/global/cfs/cdirs/desi/users/tingtan/DLA_finder/retraining/models/mid/current_460000
+# export DESIDLAS_CKPT_LOW1=DIR_MODELS/low1/current_199999
+# export DESIDLAS_CKPT_LOW2=DIR_MODELS/low2/current_499999
+# export DESIDLAS_CKPT_MID=DIR_MODELS/mid/current_460000
 
 TOTAL=$(python -c "import glob,os,numpy as np; root=os.environ['LIST_CACHE_ROOT']; files=sorted(glob.glob(os.path.join(root,'filelist_*.npz')), key=os.path.getmtime); d=np.load(files[-1], allow_pickle=True); print(len(d['spectra']))")
 NODES=12

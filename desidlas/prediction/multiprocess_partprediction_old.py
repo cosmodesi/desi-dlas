@@ -1,7 +1,7 @@
 import numpy as np
 import math
 import re, os, traceback, sys, json
-sys.path.append('/global/cfs/cdirs/desi/users/jqzou')
+sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..')))
 import argparse
 import tensorflow as tf
 import logging
@@ -183,19 +183,19 @@ def pred_sightline(sightline):#sightline#pred_sightlines,savefile
     checkpoint_filename={
         'high': os.environ.get(
             'DESIDLAS_CKPT_HIGH',
-            '/global/cfs/cdirs/desi/users/jqzou/dla_finder/prediction/model/train_highsnr/train_highsnr/current_99999',
+            'DIR_MODELS/train_highsnr/train_highsnr/current_99999',
         ),
         'mid': os.environ.get(
             'DESIDLAS_CKPT_MID',
-            '/global/cfs/cdirs/desi/users/jqzou/dla_finder/prediction/model/train_midsnr/train_midsnr/current_99999',
+            'DIR_MODELS/train_midsnr/train_midsnr/current_99999',
         ),
         'low1': os.environ.get(
             'DESIDLAS_CKPT_LOW1',
-            '/global/cfs/cdirs/desi/users/jqzou/dla_finder/prediction/model/train_lowsnr/train_lowsnr/current_99999',
+            'DIR_MODELS/train_lowsnr/train_lowsnr/current_99999',
         ),
         'low2': os.environ.get(
             'DESIDLAS_CKPT_LOW2',
-            '/global/cfs/cdirs/desi/users/jqzou/dla_finder/prediction/model/train_lowsnr/train_lowsnr/current_99999',
+            'DIR_MODELS/train_lowsnr/train_lowsnr/current_99999',
         ),
     }
     hyperparameters = {}
@@ -231,19 +231,19 @@ def pred_file_fast(npy_path, savefile):
     ckpt = {
         'high': os.environ.get(
             'DESIDLAS_CKPT_HIGH',
-            '/global/cfs/cdirs/desi/users/jqzou/dla_finder/prediction/model/train_highsnr/train_highsnr/current_99999',
+            'DIR_MODELS/train_highsnr/train_highsnr/current_99999',
         ),
         'mid': os.environ.get(
             'DESIDLAS_CKPT_MID',
-            '/global/cfs/cdirs/desi/users/jqzou/dla_finder/prediction/model/train_midsnr/train_midsnr/current_99999',
+            'DIR_MODELS/train_midsnr/train_midsnr/current_99999',
         ),
         'low1': os.environ.get(
             'DESIDLAS_CKPT_LOW1',
-            '/global/cfs/cdirs/desi/users/jqzou/dla_finder/prediction/model/train_lowsnr/train_lowsnr/current_99999',
+            'DIR_MODELS/train_lowsnr/train_lowsnr/current_99999',
         ),
         'low2': os.environ.get(
             'DESIDLAS_CKPT_LOW2',
-            '/global/cfs/cdirs/desi/users/jqzou/dla_finder/prediction/model/train_lowsnr/train_lowsnr/current_99999',
+            'DIR_MODELS/train_lowsnr/train_lowsnr/current_99999',
         ),
     }
 

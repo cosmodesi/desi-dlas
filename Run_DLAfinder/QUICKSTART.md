@@ -3,6 +3,10 @@
 For the configuration-based submit script, start with the
 [collaborator workflow](WORKFLOW.md). This page documents the individual commands.
 
+Replace `DIR_*` placeholders with your own absolute paths before running these
+commands; see the [path guide](WORKFLOW.md#fill-in-your-paths). Matterhorn data
+are not publicly released, and this guide does not provide site locations.
+
 Choose a task: [retrain the CNNs](#retrain-the-cnns), [run a mock](#run-a-mock), or
 [run observational data](#run-observational-data). Prediction produces a raw CNN
 catalog. Apply the separately trained NHI afterburner afterwards if needed.
@@ -13,8 +17,8 @@ The model files are stored separately from Git. The prediction examples below
 use the smoothed low-S/N models listed in the December 2026 run commands.
 The NERSC checkout reported the same commit on 2 December 2026. Its supplied
 local patch only changed the default mock input from London to IFAE-QL.
-Every mock command below supplies `--spectra-root` explicitly, overriding that
-default without editing the Python file.
+Every mock command below supplies `--spectra-root` explicitly. The current
+preparation scripts require input and output paths rather than site defaults.
 
 ## Set up once
 
@@ -31,8 +35,8 @@ To reproduce the code baseline above, use `git switch --detach
 
 Use the existing project environment, or a copy provided by the maintainer.
 `setup.py` does not install all runtime dependencies; installing the package
-alone does not create a working environment. The paths below require read access
-to the shared environment and models.
+alone does not create a working environment. Fill in the environment and model
+paths provided to you by the maintainer.
 
 ## Start each session
 
@@ -41,7 +45,7 @@ environment. `DLA_WORK` must be a writable directory belonging to you.
 
 ```bash
 module load python
-export DLA_ENV=/global/cfs/cdirs/desi/users/tingtan/conda_envs/CNN_GPU
+export DLA_ENV=DIR_CONDA_ENV
 conda activate "$DLA_ENV"
 export DLA_REPO="$PWD"
 export DLA_WORK="$SCRATCH/dla_finder"
@@ -56,7 +60,7 @@ For **prediction**, also select all three checkpoints. Supply prefixes without
 `.ckpt.data-*` files together.
 
 ```bash
-export DLA_MODELS=/global/cfs/cdirs/desi/users/tingtan/DLA_finder/retraining/models
+export DLA_MODELS=DIR_MODELS
 export DESIDLAS_CKPT_LOW1="$DLA_MODELS/low1/current_199999"
 export DESIDLAS_CKPT_LOW2="$DLA_MODELS/low2/current_200000"
 export DESIDLAS_CKPT_MID="$DLA_MODELS/mid/current_460000"
@@ -68,8 +72,8 @@ unset DESIDLAS_LOW2_INPUT_SIZE DESIDLAS_LOW2_MATRIX_SIZE
 ```
 
 This gives `600 × 4` inputs for low1/low2 and `400 × 1` for mid. The older
-`current_499999` low2 example belongs to a different configuration. With the
-checkpoint variables unset, the code falls back to older models.
+`current_499999` low2 example belongs to a different configuration. Set all three
+checkpoint variables; built-in path placeholders do not identify usable models.
 
 Run preprocessing on an allocated CPU node and training/prediction on an
 allocated GPU. For example, request one of these allocations, using your own
@@ -100,19 +104,19 @@ For observational data, skip this block.
 export MOCK_NAME=london_y3_v595   # or ifaeql_y3_v105, saclay_y3_v475
 case "$MOCK_NAME" in
   london_y3_v595)
-    export MOCK_SPECTRA=/global/cfs/projectdirs/desi/mocks/lya_forest/london/qq_desi_y3/v5.9.5/mock-0/jura-124/spectra-16 ;;
+    export MOCK_SPECTRA=DIR_LONDON_SPECTRA ;;
   ifaeql_y3_v105)
-    export MOCK_SPECTRA=/global/cfs/projectdirs/desi/mocks/lya_forest/develop/ifae-ql/qq_desi_y3/v1.0.5/mock-0/jura-124/spectra-16 ;;
+    export MOCK_SPECTRA=DIR_IFAEQL_SPECTRA ;;
   saclay_y3_v475)
-    export MOCK_SPECTRA=/global/cfs/cdirs/desicollab/mocks/lya_forest/develop/saclay/qq_desi_y3/v4.7.5/mock-0/juraLy8-124/spectra-16 ;;
+    export MOCK_SPECTRA=DIR_SACLAY_SPECTRA ;;
   *) echo "Unknown MOCK_NAME: $MOCK_NAME"; unset MOCK_SPECTRA ;;
 esac
 : "${MOCK_SPECTRA:?Select one of the three mock names above}"
 ```
 
 The recipes expect `spectra-16-*.fits` and `zbest-16-*.fits` in `group/pixel`
-directories, plus `truth-16-*.fits` for labelled training. The IFAE-QL path comes
-from the supplied NERSC configuration; its files have not been checked locally.
+directories, plus `truth-16-*.fits` for labelled training. Fill in the path for
+the selected mock; its files have not been checked locally.
 Keep each dataset's outputs separate: sightline generation skips existing output
 files by filename, without checking which mock produced them.
 
@@ -247,8 +251,8 @@ Set the paths before requesting a CPU allocation:
 
 ```bash
 export DATA_RELEASE=matterhorn
-export DATA_SPECTRA=/global/cfs/cdirs/desi/users/armengau/QSO_spectra/matterhorn/v0/healpix/main/dark
-export DATA_QSO=/global/cfs/cdirs/desi/users/martini/balcatalogs/matterhorn/QSO_cat_matterhorn_main_dark_healpix_v0-altbal.fits
+export DATA_SPECTRA=DIR_MATTERHORN_SPECTRA
+export DATA_QSO=DIR_QSO_CATALOG/qso_catalog.fits
 export DATA_RUN="$DLA_WORK/${DATA_RELEASE}_v1"
 export RUN_DIR="$DATA_RUN"
 mkdir -p "$DATA_RUN/logs"

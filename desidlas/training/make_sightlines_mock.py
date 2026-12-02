@@ -10,14 +10,10 @@ if REPO_ROOT not in sys.path:
 from desidlas.datasets.get_sightlines import get_sightlines
 
 
-SPECTRA_ROOT = "/global/cfs/projectdirs/desi/mocks/lya_forest/london/qq_desi_y3/v5.9.5/mock-0/jura-124/spectra-16"
-OUT_ROOT = "/pscratch/sd/t/tanting/retraining/sightlines"
-
-
 def parse_args():
     parser = argparse.ArgumentParser(description="Generate sightlines from mock spectra.")
-    parser.add_argument("--spectra-root", default=SPECTRA_ROOT)
-    parser.add_argument("--out-root", default=OUT_ROOT)
+    parser.add_argument("--spectra-root", required=True, help="Your mock spectra directory.")
+    parser.add_argument("--out-root", required=True, help="Your output sightline directory.")
     parser.add_argument("--k-start", type=int, default=None, help="Start k (inclusive).")
     parser.add_argument("--k-end", type=int, default=None, help="End k (exclusive).")
     parser.add_argument("--workers", type=int, default=max(1, cpu_count()))

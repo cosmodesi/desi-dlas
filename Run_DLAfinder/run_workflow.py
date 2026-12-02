@@ -82,6 +82,10 @@ def load_config(path):
 
     def expand(value):
         value = os.path.expanduser(os.path.expandvars(value))
+        placeholders = re.findall(r"(?:^|[/\\\\])DIR_[A-Z0-9_]+(?=$|[/\\\\])", value)
+        if placeholders:
+            name = placeholders[0].strip("/\\")
+            raise ValueError("Replace " + name + " with your own absolute path in the configuration")
         if "$" in value:
             raise ValueError("Unresolved environment variable in path: " + value)
         if not Path(value).is_absolute():

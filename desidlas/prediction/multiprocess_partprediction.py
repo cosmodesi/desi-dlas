@@ -4,7 +4,7 @@ import numpy as np
 from tqdm import tqdm
 
 # ---- Search path ----
-sys.path.append('/global/cfs/cdirs/desi/users/jqzou')
+sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..')))
 
 # ---- TensorFlow TF1-style settings ----
 import tensorflow as tf
@@ -60,15 +60,15 @@ MODEL_INPUT = {
 CKPT = {
     'low1': os.environ.get(
         'DESIDLAS_CKPT_LOW1',
-        '/global/cfs/cdirs/desi/users/jqzou/dla_finder/prediction/model/train_lowsnr/train_lowsnr/current_99999',
+        'DIR_MODELS/train_lowsnr/train_lowsnr/current_99999',
     ),
     'low2': os.environ.get(
         'DESIDLAS_CKPT_LOW2',
-        '/global/cfs/cdirs/desi/users/jqzou/dla_finder/prediction/model/train_lowsnr/train_lowsnr/current_99999',
+        'DIR_MODELS/train_lowsnr/train_lowsnr/current_99999',
     ),
     'mid': os.environ.get(
         'DESIDLAS_CKPT_MID',
-        '/global/cfs/cdirs/desi/users/jqzou/dla_finder/prediction/model/train_midsnr/train_midsnr/current_99999',
+        'DIR_MODELS/train_midsnr/train_midsnr/current_99999',
     ),
 }
 

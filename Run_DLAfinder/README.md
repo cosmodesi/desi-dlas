@@ -1,6 +1,7 @@
 # Unified DESI DLA Finder Runner
 
 For batch jobs, start with the [collaborator workflow](WORKFLOW.md).
+Replace `DIR_*` placeholders in the examples with your own absolute paths.
 
 For current retraining and prediction examples, use the
 [Perlmutter quick start](QUICKSTART.md). It specifies the code revision,
@@ -126,26 +127,26 @@ You can run in an interactive node or save this block as a `.sh` script.
 salloc -N 1 -C gpu -t 04:00:00 --gpus 4 --qos interactive --account desi_g
 
 module load python
-conda activate /global/cfs/cdirs/desi/users/tingtan/conda_envs/CNN_GPU
+conda activate DIR_CONDA_ENV
 
 export OMP_NUM_THREADS=4
 export MKL_NUM_THREADS=4
 export TF_CPP_MIN_LOG_LEVEL=2
 ulimit -n 65535
 
-export RUNNER=/global/u1/t/tanting/DESI_analysis/desi-dlas/Run_DLAfinder/desi_DLAfinder_run.py
-export SCR_OUT=/global/cfs/cdirs/desi/users/tingtan/DLA_finder/mocks/y3_saclay
+export RUNNER=DIR_REPO/Run_DLAfinder/desi_DLAfinder_run.py
+export SCR_OUT=DIR_OUTPUT
 
 # ---- Mock dataset ----
 DATA_TYPE=mock
-SPECTRA_ROOT=/global/cfs/cdirs/desicollab/mocks/lya_forest/develop/saclay/qq_desi_y3/v4.7.5/mock-0/juraLy8-124/spectra-16
+SPECTRA_ROOT=DIR_SACLAY_SPECTRA
 SIGHTLINE_ROOT=$SCR_OUT/sightlines
 LIST_CACHE_ROOT=$SCR_OUT/data
 DLACAT_ROOT=$SCR_OUT/dlacat
 export LIST_CACHE_ROOT=$SCR_OUT/data
-export DESIDLAS_CKPT_LOW1=/global/cfs/cdirs/desi/users/tingtan/DLA_finder/retraining/models/low1/current_199999
-export DESIDLAS_CKPT_LOW2=//global/cfs/cdirs/desi/users/tingtan/DLA_finder/retraining/models/low2/current_499999
-export DESIDLAS_CKPT_MID=/global/cfs/cdirs/desi/users/tingtan/DLA_finder/retraining/models/mid/current_460000
+export DESIDLAS_CKPT_LOW1=DIR_MODELS/low1/current_199999
+export DESIDLAS_CKPT_LOW2=DIR_MODELS/low2/current_499999
+export DESIDLAS_CKPT_MID=DIR_MODELS/mid/current_460000
 RELEASE=y3_saclay
 SURVEY=
 PROGRAM=
@@ -276,9 +277,9 @@ By default, prediction uses the legacy checkpoints. To switch to retrained model
 set environment variables before running:
 
 ```bash
-export DESIDLAS_CKPT_LOW1=/global/cfs/cdirs/desi/users/tingtan/DLA_finder/retraining/models/low1/current_199999
-export DESIDLAS_CKPT_LOW2=//global/cfs/cdirs/desi/users/tingtan/DLA_finder/retraining/models/low2/current_499999
-export DESIDLAS_CKPT_MID=/global/cfs/cdirs/desi/users/tingtan/DLA_finder/retraining/models/mid/current_460000
+export DESIDLAS_CKPT_LOW1=DIR_MODELS/low1/current_199999
+export DESIDLAS_CKPT_LOW2=DIR_MODELS/low2/current_499999
+export DESIDLAS_CKPT_MID=DIR_MODELS/mid/current_460000
 ```
 
 Unset them to return to the default models. If you are not on NERSC, you will

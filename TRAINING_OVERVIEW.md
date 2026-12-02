@@ -2,16 +2,18 @@
 
 This document summarizes the current training workflow and model details in this
 repository. Source references are included so the logic can be audited.
+Replace `DIR_*` placeholders with your own absolute paths. For the configured
+batch workflow, use the [collaborator guide](Run_DLAfinder/WORKFLOW.md).
 
 ## Data and Outputs (current retraining setup)
 
 Inputs (DESI Y3 mock example):
-- spectra root: `/global/cfs/projectdirs/desi/mocks/lya_forest/london/qq_desi_y3/v5.9.5/mock-0/jura-124/spectra-16`
+- spectra root: `DIR_LONDON_SPECTRA`
 
 Outputs:
-- sightlines: `/pscratch/sd/t/tanting/retraining/sightlines`
-- shards: `/pscratch/sd/t/tanting/retraining/shards`
-- models: `/pscratch/sd/t/tanting/retraining/models`
+- sightlines: `DIR_SIGHTLINES`
+- shards: `DIR_SHARDS`
+- models: `DIR_MODELS`
 
 Scripts:
 - `desidlas/training/make_sightlines_mock.py`
@@ -29,8 +31,8 @@ Reference: `Run_DLAfinder/README-training.md`
    Example:
    ```bash
    python3 desidlas/training/make_sightlines_mock.py \
-     --spectra-root <spectra_root> \
-     --out-root /pscratch/sd/t/<user>/retraining/sightlines \
+     --spectra-root DIR_LONDON_SPECTRA \
+     --out-root DIR_SIGHTLINES \
      --workers 32
    ```
 
@@ -46,8 +48,8 @@ Reference: `Run_DLAfinder/README-training.md`
    Example:
    ```bash
    python3 desidlas/training/make_training_shards.py \
-     --sightline-root /pscratch/sd/t/<user>/retraining/sightlines \
-     --out-root /pscratch/sd/t/<user>/retraining/shards \
+     --sightline-root DIR_SIGHTLINES \
+     --out-root DIR_SHARDS \
      --chunk-size 200 --workers 32 \
      --low-min-s2n 1.0 --low-mid-s2n 1.5 \
      --pos-sample-kernel-percent 0.3 --low-pos-frac 0.25 --mid-pos-frac 0.5
@@ -62,9 +64,9 @@ Reference: `Run_DLAfinder/README-training.md`
    Example (mid):
    ```bash
    python3 desidlas/training/training.py \
-     -r "/pscratch/sd/t/<user>/retraining/shards/mid/*_*.npy" \
-     -e "/pscratch/sd/t/<user>/retraining/shards/mid/*_*.npy" \
-     -c /pscratch/sd/t/<user>/retraining/models/mid/current \
+     -r "DIR_SHARDS/mid/*_*.npy" \
+     -e "DIR_SHARDS/mid/*_*.npy" \
+     -c DIR_MODELS/mid/current \
      -t 400 -m 1 \
      --split 0.1
    ```
@@ -72,9 +74,9 @@ Reference: `Run_DLAfinder/README-training.md`
    Example (low1):
    ```bash
    python3 desidlas/training/training.py \
-     -r "/pscratch/sd/t/<user>/retraining/shards/low1/*_*.npy" \
-     -e "/pscratch/sd/t/<user>/retraining/shards/low1/*_*.npy" \
-     -c /pscratch/sd/t/<user>/retraining/models/low1/current \
+     -r "DIR_SHARDS/low1/*_*.npy" \
+     -e "DIR_SHARDS/low1/*_*.npy" \
+     -c DIR_MODELS/low1/current \
      -t 400 -m 1 \
      --split 0.1
    ```
@@ -82,9 +84,9 @@ Reference: `Run_DLAfinder/README-training.md`
    Example (low2):
    ```bash
    python3 desidlas/training/training.py \
-     -r "/pscratch/sd/t/<user>/retraining/shards/low2/*_*.npy" \
-     -e "/pscratch/sd/t/<user>/retraining/shards/low2/*_*.npy" \
-     -c /pscratch/sd/t/<user>/retraining/models/low2/current \
+     -r "DIR_SHARDS/low2/*_*.npy" \
+     -e "DIR_SHARDS/low2/*_*.npy" \
+     -c DIR_MODELS/low2/current \
      -t 400 -m 1 \
      --split 0.1
    ```
@@ -96,10 +98,10 @@ Reference: `Run_DLAfinder/README-training.md`
    Example:
    ```bash
    python3 desidlas/training/training.py \
-     -r "/pscratch/sd/t/<user>/retraining/shards/low1/*_*.npy" \
-     -e "/pscratch/sd/t/<user>/retraining/shards/low1/*_*.npy" \
-     -c /pscratch/sd/t/<user>/retraining/models/low1/current \
-     -l /pscratch/sd/t/<user>/retraining/models/low1/current_40000 \
+     -r "DIR_SHARDS/low1/*_*.npy" \
+     -e "DIR_SHARDS/low1/*_*.npy" \
+     -c DIR_MODELS/low1/current \
+     -l DIR_MODELS/low1/current_40000 \
      -t 400 -m 1
    ```
 
@@ -274,9 +276,9 @@ Common levers an algorithm reviewer may want to test:
 By default, prediction uses the legacy checkpoints. You can override at runtime:
 
 ```bash
-export DESIDLAS_CKPT_LOW1=/pscratch/sd/t/<user>/retraining/models/low1/current_135000
-export DESIDLAS_CKPT_LOW2=/pscratch/sd/t/<user>/retraining/models/low2/current_135000
-export DESIDLAS_CKPT_MID=/pscratch/sd/t/<user>/retraining/models/mid/current_99999
+export DESIDLAS_CKPT_LOW1=DIR_MODELS/low1/current_135000
+export DESIDLAS_CKPT_LOW2=DIR_MODELS/low2/current_135000
+export DESIDLAS_CKPT_MID=DIR_MODELS/mid/current_99999
 ```
 
 Sources:
