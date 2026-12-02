@@ -24,13 +24,13 @@ class WorkflowTests(unittest.TestCase):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
-        self.config_path = self.root / "input.json"
+        self.config_path = self.root / "input.ini"
         self.supplied = dict(data_type="mock", release="test", spectra_root=str(self.root / "spectra"),
                              conda_env=str(self.root / "env"), run_root=str(self.root / "output"))
         self.config = self.load()
 
     def load(self, **overrides):
-        self.config_path.write_text(json.dumps(dict(self.supplied, **overrides)))
+        self.config_path.write_text(workflow.dump_config(dict(self.supplied, **overrides)))
         return workflow.load_config(self.config_path)
 
     def test_examples_are_distinct_and_pass_real_runner_parser(self):
@@ -41,7 +41,7 @@ class WorkflowTests(unittest.TestCase):
         exec(compile(ast.Module(body=[function], type_ignores=[]), "runner", "exec"), namespace)
         roots = set()
         with patch.dict(os.environ, {"SCRATCH": str(self.root)}):
-            for path in (REPO / "Run_DLAfinder/examples").glob("*.json"):
+            for path in (REPO / "Run_DLAfinder/examples").glob("*.ini"):
                 # Model a collaborator filling the template with absolute paths.
                 filled = re.sub(r"DIR_[A-Z0-9_]+", lambda match: str(self.root / match[0].lower()),
                                 path.read_text())
@@ -54,10 +54,10 @@ class WorkflowTests(unittest.TestCase):
                 if args.data_type == "data":
                     self.assertTrue(args.qso_catalog)
                     self.assertFalse(args.use_bal)
-        self.assertEqual(len(roots), 4)
+        self.assertEqual(len(roots), 2)
 
     def test_unfilled_templates_stop_before_submission_or_output_creation(self):
-        for path in (REPO / "Run_DLAfinder/examples").glob("*.json"):
+        for path in (REPO / "Run_DLAfinder/examples").glob("*.ini"):
             with self.subTest(template=path.name), \
                  patch.object(workflow.subprocess, "run") as run, \
                  self.assertRaisesRegex(ValueError, "Replace DIR_"):
@@ -88,7 +88,7 @@ class WorkflowTests(unittest.TestCase):
 
     def test_invalid_configuration_is_rejected(self):
         for overrides in ({"gpus": 0}, {"gpus": 5}, {"workers": True}, {"unknown": 1},
-                          {"data_type": "data"}, {"use_bal": "false"},
+                          {"data_type": "data"}, {"use_bal": "invalid"},
                           {"run_root": "relative"}, {"z_min": 6},
                           {"gpu_account": "desi\n#SBATCH --exclusive"},
                           {"training": {"low1": {"steps": -1}}}):
@@ -149,7 +149,7 @@ class WorkflowTests(unittest.TestCase):
         for stage in workflow.STAGES:
             bucket = "low1" if stage == "train" else None
             script = workflow.job_script(self.config, stage, bucket,
-                                         self.root / "config with space.json", self.root / "log %j.txt")
+                                         self.root / "config with space.ini", self.root / "log %j.txt")
             subprocess.run(["bash", "-n"], input=script, text=True, check=True)
             gpu = stage in ("train", "predict")
             self.assertIn("--constraint=" + ("gpu" if gpu else "cpu"), script)
@@ -185,9 +185,11 @@ class WorkflowTests(unittest.TestCase):
             workflow.main([str(self.config_path), "prepare", "--submit", "--after", "111"])
         self.assertIn("--dependency=afterok:111", run.call_args.args[0])
         job_dir = Path(self.config["run_root"]) / "jobs"
-        snapshots = list(job_dir.glob("*.json"))
+        snapshots = list(job_dir.glob("*.ini"))
         self.assertEqual(len(snapshots), 1)
-        self.assertEqual(json.loads(snapshots[0].read_text()), self.config)
+        self.assertEqual(workflow.load_config(snapshots[0]), self.config)
+        self.assertEqual(workflow.load_config(job_dir.parent / "workflow_settings.ini"), self.config)
+        self.assertFalse((job_dir.parent / "workflow_settings.json").exists())
         self.assertEqual(len(list(job_dir.glob("*.commit"))), 1)
         self.assertEqual(len(list(job_dir.glob("*.changes.patch"))), 1)
 
@@ -237,6 +239,9 @@ class WorkflowTests(unittest.TestCase):
             with self.assertRaises(subprocess.CalledProcessError):
                 workflow.execute(self.config, "predict")
             self.assertTrue((root / "prediction_failed.txt").is_file())
+            worker_snapshots = list((root / "jobs").glob("workers-*.ini"))
+            self.assertEqual(len(worker_snapshots), 1)
+            self.assertEqual(workflow.load_config(worker_snapshots[0]), self.config)
             with self.assertRaisesRegex(RuntimeError, "previous prediction reported errors"):
                 workflow.execute(self.config, "predict")
 
@@ -251,6 +256,61 @@ class WorkflowTests(unittest.TestCase):
             workflow.repair_catalogs(["sightline"], ["prediction"], [str(catalog)])
         self.assertFalse(catalog.exists())
         self.assertFalse(Path(str(catalog) + ".tmp.fits").exists())
+
+    def test_ini_types_comments_and_literal_path_characters(self):
+        text = workflow.dump_config(self.supplied)
+        text += "\n# Scientific notation and booleans\n[data_extra]\n"
+        text = text.replace("\n[data_extra]\n", "\n[prediction]\npeak_threshold = 2e-1\n")
+        text = text.replace("release = test", "release = test\nuse_bal = yes\nz_min = 2.2")
+        text += "\n[training.low2]\nsteps = 500000\nlr = 1e-5\n"
+        text += "\n[slurm]\ngpus = 2\ncpu_time = 01:02:03\n"
+        text = text.replace(self.supplied["run_root"], str(self.root / "outputs 100% #test"))
+        self.config_path.write_text(text)
+        config = workflow.load_config(self.config_path)
+        self.assertIs(config["use_bal"], True)
+        self.assertEqual(config["z_min"], 2.2)
+        self.assertEqual(config["peak_threshold"], 0.2)
+        self.assertEqual(config["gpus"], 2)
+        self.assertEqual(config["training"]["low2"], {"steps": 500000, "lr": 1e-5})
+        command = workflow.training_command(config, "low2")
+        self.assertEqual(command[command.index("--training-iters") + 1], "500000")
+        self.assertEqual(float(command[command.index("--learning-rate") + 1]), 1e-5)
+        snapshot = self.root / "snapshot.ini"
+        snapshot.write_text(workflow.dump_config(config))
+        self.assertEqual(workflow.load_config(snapshot), config)
+
+    def test_ini_rejects_typos_duplicates_and_implicit_defaults(self):
+        base = workflow.dump_config(self.supplied)
+        bad_configs = [base + "\n[unknown]\nx = 1\n",
+                       base + "\n[slurm]\ngpus = 2\ngpus = 3\n",
+                       base + "\n[slurm]\ngup = 4\n",
+                       base + "\n[DEFAULT]\nworkers = 64\n",
+                       base + "\n[training.high]\nsteps = 1\n",
+                       base.replace("data_type = mock", "data_type = mock\nuse_bal = perhaps")]
+        for text in bad_configs:
+            self.config_path.write_text(text)
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                workflow.load_config(self.config_path)
+
+    def test_ini_expands_environment_without_configparser_interpolation(self):
+        self.config_path.write_text(workflow.dump_config(dict(self.supplied, run_root="${DLA_TEST_ROOT}/output")))
+        with patch.dict(os.environ, {"DLA_TEST_ROOT": str(self.root)}):
+            self.assertEqual(workflow.load_config(self.config_path)["run_root"], self.supplied["run_root"])
+
+    def test_ini_run_record_allows_only_resource_changes(self):
+        root = Path(self.config["run_root"])
+        root.mkdir()
+        (root / "workflow_settings.ini").write_text(workflow.dump_config(self.config))
+        workflow.check_run_identity(dict(self.config, workers=4, gpu_time="02:00:00"))
+        with self.assertRaises(ValueError):
+            workflow.check_run_identity(dict(self.config, release="other"))
+
+    def test_legacy_config_can_be_read_and_resaved_as_ini(self):
+        legacy = self.root / "legacy.json"
+        legacy.write_text(json.dumps(self.config))
+        loaded = workflow.load_config(legacy)
+        self.config_path.write_text(workflow.dump_config(loaded))
+        self.assertEqual(workflow.load_config(self.config_path), self.config)
 
 
 if __name__ == "__main__":

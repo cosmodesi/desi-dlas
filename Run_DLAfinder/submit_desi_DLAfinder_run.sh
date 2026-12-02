@@ -2,7 +2,7 @@
 # Run from a login node; this script calls sbatch itself.
 set -euo pipefail
 if [ "$#" -lt 1 ]; then
-  echo "Usage: bash $0 CONFIG.json [--after JOB_ID]" >&2
+  echo "Usage: bash $0 CONFIG.ini [--after JOB_ID]" >&2
   exit 2
 fi
 script_dir=$(cd -- "$(dirname -- "$0")" && pwd)

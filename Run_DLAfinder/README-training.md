@@ -1,94 +1,80 @@
-# Retraining (DESI Y3 mock, mid + low1/low2)
+# Retrain the low1, low2 and mid CNNs
 
-For batch submission with a configuration file, use the
-[collaborator training example](WORKFLOW.md#retrain-on-a-mock).
+Use the [CoLoRe mock INI template](examples/colore_mock.ini), filled as described
+in the [run guide](README.md#fill-in-your-paths). The same sequence accepts other
+DESI-formatted mocks with spectra, zbest and truth files. Choose a new `run_root`
+for each training experiment.
 
-Use the [Perlmutter quick start](QUICKSTART.md#retrain-the-cnns) for complete
-commands with explicit paths, smoothing and a validation split. The short
-examples below show the script interfaces.
+## Submit the stages
 
-Replace all `DIR_*` placeholders with your own absolute paths before running.
-For the London Y3 mock, supply:
-- `DIR_LONDON_SPECTRA`
-
-Outputs:
-- sightlines: `DIR_SIGHTLINES`
-- shards: `DIR_SHARDS`
-- models: `DIR_MODELS`
-
-Scripts:
-- `desidlas/training/make_sightlines_mock.py`
-- `desidlas/training/make_training_shards.py`
-
-Note:
-- Training requires truth labels. The sightline script will use `truth-16-<id>.fits`
-  if present; otherwise the sightline will have no DLA labels and shards may be empty.
-
-## 1) Generate sightlines
+Run from the repository root. Submit each next stage after its prerequisite
+succeeds, or add `--after JOB_ID` with the actual prerequisite job number.
 
 ```bash
-python3 desidlas/training/make_sightlines_mock.py \
-  --spectra-root DIR_LONDON_SPECTRA --out-root DIR_SIGHTLINES
+cp Run_DLAfinder/examples/colore_mock.ini "$SCRATCH/retrain.ini"
+# Edit paths, allocation accounts and training settings first.
+python3 Run_DLAfinder/run_workflow.py "$SCRATCH/retrain.ini" prepare --submit
+# After prepare succeeds:
+python3 Run_DLAfinder/run_workflow.py "$SCRATCH/retrain.ini" shards --submit
+# After shards succeeds, these three jobs can run independently:
+python3 Run_DLAfinder/run_workflow.py "$SCRATCH/retrain.ini" train --bucket low1 --submit
+python3 Run_DLAfinder/run_workflow.py "$SCRATCH/retrain.ini" train --bucket low2 --submit
+python3 Run_DLAfinder/run_workflow.py "$SCRATCH/retrain.ini" train --bucket mid --submit
 ```
 
-## 2) Build training shards (mid + low1/low2)
+`prepare` and `shards` use CPU workers. Each `train` job uses one GPU and writes
+its checkpoints, metrics and training log under `<run_root>/models/<bucket>/`.
+The three `[models]` paths are for prediction with existing checkpoints; fresh
+training writes new checkpoints below `run_root`. For training only, you can
+remove the entire `[models]` section instead of supplying existing checkpoints.
 
-Raw low-SNR shards, compatible with `-t 400 -m 1`:
+## Current recipe
 
-```bash
-python3 desidlas/training/make_training_shards.py \
-  --sightline-root DIR_SIGHTLINES --out-root DIR_SHARDS
+| Setting | low1 | low2 | mid |
+| --- | --- | --- | --- |
+| S/N selection | 0 ≤ S/N < 1.5 | 1.5 ≤ S/N < 3 | S/N ≥ 3 |
+| Input | 600 pixels × 4 channels | 600 pixels × 4 channels | 400 pixels × 1 channel |
+| Channels | Raw + median widths 3, 7, 15 | Raw + median widths 3, 7, 15 | Raw |
+| Training steps | 200,000 | 500,000 | 800,000 |
+| Learning rate | 1e-5 | 1e-5 | 5e-5 |
+| Focal α | 0.5 | 0.5 | 0.25 |
+| Positive-label width fraction | 0.2 | 0.2 | 0.3 |
+| NHI center | 20.5 | 20.5 | 0 |
+| Offset / NHI loss weights | 0.1 / 5 | 0.1 / 5 | 1 / 1 |
+
+Shard preparation uses chunk size 200 and a target positive fraction of 0.5
+in each bin. Training uses focal γ = 2, positive weight 1, cosine decay over
+the configured training steps, 20,000 warm-up steps, minimum LR ratio 0.1 and
+gradient clipping at 5. The classifier loss weight is 1.
+
+Each bin uses a 20% validation split by shard file with seed 42. The wrapper
+requires at least five shard files per bin. This separates file lists; it does
+not establish an independent test sample or prove that sightline IDs cannot
+overlap across shards. These defaults are a training recipe, not an exact
+reconstruction of an existing checkpoint's training history.
+
+Edit steps and learning rate in the relevant INI section:
+
+```ini
+[training.low1]
+steps = 200000
+lr = 1e-5
 ```
 
-Smoothed low-SNR shards, compatible with `-t 600 -m 4` for low1/low2:
+The workflow fixes the other recipe settings above. To experiment with different
+sampling or losses, use the [individual commands](CLI_REFERENCE.md) and record
+the changed options. Model architecture and source references are in the
+[model overview](../TRAINING_OVERVIEW.md).
 
-```bash
-python3 desidlas/training/make_training_shards.py \
-  --sightline-root DIR_SIGHTLINES --out-root DIR_SHARDS \
-  --low-min-s2n 0 \
-  --low-mid-s2n 1.5 \
-  --low-smooth \
-  --low-pos-sample-percent 0.2 \
-  --low-pos-frac 0.5 \
-  --mid-pos-frac 0.5
-```
+## Continue training or use new models
 
-## 3) Train mid / low1 / low2
+The batch wrapper starts fresh models and refuses a nonempty model output
+directory. To continue a checkpoint, use `training.py -l PREFIX` as described in
+the [CLI reference](CLI_REFERENCE.md#continue-a-training-checkpoint). Supply the
+same input dimensions and training settings; `--training-iters` counts additional
+steps for that invocation.
 
-Mid:
-
-```bash
-python3 desidlas/training/training.py \
-  -r "DIR_SHARDS/mid/*_*.npy" \
-  --split 0.2 --split-seed 42 \
-  -c DIR_MODELS/mid/current \
-  -t 400 -m 1
-```
-
-Low1:
-
-```bash
-python3 desidlas/training/training.py \
-  -r "DIR_SHARDS/low1/*_*.npy" \
-  --split 0.2 --split-seed 42 \
-  -c DIR_MODELS/low1/current \
-  -t 600 -m 4
-```
-
-Low2:
-
-```bash
-python3 desidlas/training/training.py \
-  -r "DIR_SHARDS/low2/*_*.npy" \
-  --split 0.2 --split-seed 42 \
-  -c DIR_MODELS/low2/current \
-  -t 600 -m 4
-```
-
-Notes:
-- The scripts are configured for mid + low1/low2 only.
-- Set input and output paths with command-line options.
-- If low1/low2 are trained with smoothed shards, set `DESIDLAS_LOW_SMOOTH=1`
-  during prediction so the runtime input shape matches the checkpoint.
-- To test only one low bucket with smoothed inputs, use `DESIDLAS_LOW1_SMOOTH=1`
-  or `DESIDLAS_LOW2_SMOOTH=1`.
+For prediction with new checkpoints, copy your INI file, set all three `[models]`
+prefixes to the saved models and choose a new `run_root`. The workflow configures
+600 × 4 low-bin inputs and 400 × 1 mid inputs. Check that your models match these
+dimensions. Checkpoints trained with other dimensions need the manual interface.

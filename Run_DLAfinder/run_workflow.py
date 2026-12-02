@@ -4,6 +4,7 @@ Only the standard library is needed to preview or submit a job. Scientific
 dependencies are loaded inside the configured Conda environment on compute nodes.
 """
 import argparse
+import configparser
 import copy
 import contextlib
 import io
@@ -41,13 +42,88 @@ RUNTIME_KEYS = {"workers", "gpus", "cpus_per_gpu", "cpu_account", "gpu_account",
                 "cpu_time", "gpu_time", "train_time", "qos"}
 ERROR_MARKERS = ("ERROR", "Error preprocessing", "Failed to", "Traceback",
                  "Error analyzing sightline", "Error processing file")
+INI_SECTIONS = {
+    "data": ("data_type", "release", "survey", "program", "version", "z_min", "z_max", "use_bal"),
+    "paths": ("spectra_root", "qso_catalog", "run_root", "conda_env"),
+    "slurm": ("cpu_account", "gpu_account", "qos", "workers", "gpus", "cpus_per_gpu",
+              "cpu_time", "gpu_time", "train_time"),
+    "prediction": ("batch_size", "max_windows", "peak_threshold", "confidence_level"),
+}
+
+
+def read_ini(path):
+    parser = configparser.ConfigParser(interpolation=None)
+    try:
+        with Path(path).open() as handle:
+            parser.read_file(handle)
+        if parser.defaults():
+            raise ValueError("Use explicit INI sections instead of [DEFAULT]")
+        supplied = {}
+        for section in parser.sections():
+            if section in INI_SECTIONS:
+                allowed = INI_SECTIONS[section]
+                target = supplied
+                defaults = DEFAULTS
+            elif section == "models":
+                allowed = TRAINING
+                target = supplied.setdefault("models", {})
+                defaults = {}
+            elif section.startswith("training.") and section.split(".", 1)[1] in TRAINING:
+                bucket = section.split(".", 1)[1]
+                allowed = ("steps", "lr")
+                target = supplied.setdefault("training", {}).setdefault(bucket, {})
+                defaults = TRAINING[bucket]
+            else:
+                raise ValueError("Unknown INI section: [" + section + "]")
+            for key, value in parser[section].items():
+                if key not in allowed:
+                    raise ValueError("Unknown setting in [" + section + "]: " + key)
+                if "\n" in value or "\r" in value:
+                    raise ValueError(f"Use a single-line value for [{section}] {key}")
+                try:
+                    kind = type(defaults.get(key, ""))
+                    if kind is bool:
+                        value = parser.getboolean(section, key)
+                    elif kind in (int, float):
+                        value = kind(value)
+                except ValueError as error:
+                    raise ValueError(f"Invalid [{section}] {key}: {value}") from error
+                target[key] = value
+        return supplied
+    except configparser.Error as error:
+        raise ValueError("Invalid INI configuration: " + str(error)) from error
+
+
+def dump_config(config):
+    """Write editable INI snapshots, preserving literal %, # and ${VARIABLE}."""
+    allowed = {key for keys in INI_SECTIONS.values() for key in keys} | {"models", "training"}
+    if set(config) - allowed:
+        raise ValueError("Unknown configuration keys: " + ", ".join(sorted(set(config) - allowed)))
+    parser = configparser.ConfigParser(interpolation=None)
+    for section, keys in INI_SECTIONS.items():
+        values = {key: str(config[key]).lower() if isinstance(config[key], bool) else str(config[key])
+                  for key in keys if key in config}
+        if values:
+            parser[section] = values
+    if "models" in config:
+        parser["models"] = config["models"]
+    for bucket, values in config.get("training", {}).items():
+        parser["training." + bucket] = {key: str(value) for key, value in values.items()}
+    for section in parser.sections():
+        for key, value in parser[section].items():
+            if "\n" in value or "\r" in value:
+                raise ValueError(f"Use a single-line value for [{section}] {key}")
+    output = io.StringIO()
+    parser.write(output)
+    return output.getvalue()
 
 
 def load_config(path):
     config = copy.deepcopy(DEFAULTS)
-    supplied = json.loads(Path(path).read_text())
+    # Read old saved configurations so existing runs can migrate to INI.
+    supplied = json.loads(Path(path).read_text()) if Path(path).suffix == ".json" else read_ini(path)
     if not isinstance(supplied, dict):
-        raise ValueError("Configuration must be a JSON object")
+        raise ValueError("Configuration must contain named settings")
     allowed = set(DEFAULTS) | {"data_type", "release", "spectra_root",
                               "qso_catalog", "run_root", "conda_env", "models"}
     unknown = set(supplied) - allowed
@@ -62,7 +138,7 @@ def load_config(path):
     if config["data_type"] == "data" and not config.get("qso_catalog"):
         raise ValueError("Observational data require qso_catalog")
     if type(config["use_bal"]) is not bool:
-        raise ValueError("use_bal must be a JSON boolean")
+        raise ValueError("use_bal must be true or false")
     for key in ("workers", "gpus", "cpus_per_gpu", "batch_size", "max_windows"):
         if type(config[key]) is not int or config[key] < 1:
             raise ValueError(key + " must be a positive integer")
@@ -188,11 +264,17 @@ def check_run_identity(config):
     """Allow resource changes, but never mix datasets or models in one run root."""
     root = Path(config["run_root"])
     identity = {key: value for key, value in config.items() if key not in RUNTIME_KEYS}
-    record = root / "workflow_settings.json"
-    if record.exists():
-        if json.loads(record.read_text()) != identity:
+    records = [root / "workflow_settings.ini", root / "workflow_settings.json"]
+    found = False
+    for record in records:
+        if not record.exists():
+            continue
+        found = True
+        previous = load_config(record) if record.suffix == ".ini" else json.loads(record.read_text())
+        previous = {key: value for key, value in previous.items() if key not in RUNTIME_KEYS}
+        if previous != identity:
             raise ValueError("Input/model/settings changed: choose a new run_root")
-    elif root.exists() and any(root.iterdir()):
+    if not found and root.exists() and any(root.iterdir()):
         raise ValueError("run_root already contains unregistered files; choose an empty directory")
     return identity
 
@@ -300,8 +382,8 @@ def execute(config, stage, bucket=None):
         log_pattern = str(root / "logs" / ("prediction-" + attempt + "-task%t.log"))
         # A separate immutable config belongs to this job; workers never reread
         # the user's editable example file.
-        worker_config = root / "jobs" / ("workers-" + attempt + ".json")
-        worker_config.write_text(json.dumps(config, indent=2) + "\n")
+        worker_config = root / "jobs" / ("workers-" + attempt + ".ini")
+        worker_config.write_text(dump_config(config))
         try:
             run(["srun", "--ntasks=" + str(config["gpus"]),
                  "--cpus-per-task=" + str(config["cpus_per_gpu"]),
@@ -364,7 +446,7 @@ def job_script(config, stage, bucket, snapshot, log_path):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("config", type=Path)
+    parser.add_argument("config", type=Path, help="INI file with data, paths, models and Slurm settings")
     parser.add_argument("stage", choices=STAGES)
     parser.add_argument("--bucket", choices=tuple(TRAINING))
     parser.add_argument("--submit", action="store_true", help="Submit with sbatch; otherwise preview only")
@@ -390,10 +472,10 @@ def main(argv=None):
         return
     if args.stage == "predict" and "models" not in config:
         parser.error("Prediction requires three model prefixes in the configuration")
-    identity = check_run_identity(config)
+    check_run_identity(config)
     root = Path(config["run_root"])
     attempt = args.stage + ("-" + args.bucket if args.bucket else "") + "-" + uuid.uuid4().hex[:8]
-    snapshot = root / "jobs" / (attempt + ".json")
+    snapshot = root / "jobs" / (attempt + ".ini")
     script_path = root / "jobs" / (attempt + ".sh")
     text = job_script(config, args.stage, args.bucket, snapshot, root / "logs" / (attempt + "-%j.log"))
     if not args.submit:
@@ -408,10 +490,10 @@ def main(argv=None):
     if args.stage == "predict":
         check_models(config)
     root.mkdir(parents=True, exist_ok=True)
-    (root / "workflow_settings.json").write_text(json.dumps(identity, indent=2, sort_keys=True) + "\n")
+    (root / "workflow_settings.ini").write_text(dump_config(config))
     for directory in ("jobs", "logs"):
         (root / directory).mkdir(exist_ok=True)
-    snapshot.write_text(json.dumps(config, indent=2, sort_keys=True) + "\n")
+    snapshot.write_text(dump_config(config))
     script_path.write_text(text)
     for label, command in (("commit", ["git", "-C", str(REPO), "rev-parse", "HEAD"]),
                            ("changes.patch", ["git", "-C", str(REPO), "diff", "HEAD"]),

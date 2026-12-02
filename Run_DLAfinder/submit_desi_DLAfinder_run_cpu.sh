@@ -1,5 +1,7 @@
 #!/bin/bash -l
 # CPU submit script for unified runner (multi-node).
+# Legacy manual template. For the current INI workflow, see README.md.
+# For a manual CPU prediction command, see CLI_REFERENCE.md.
 # Replace every DIR_* literal before sbatch, including log paths below.
 # SBATCH directives do not expand shell variables; create the log directory first.
 

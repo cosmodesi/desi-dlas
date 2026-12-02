@@ -1,305 +1,149 @@
-# Unified DESI DLA Finder Runner
+# Run the DLA finder on Perlmutter
 
-For batch jobs, start with the [collaborator workflow](WORKFLOW.md).
-Replace `DIR_*` placeholders in the examples with your own absolute paths.
+Use `run_workflow.py` with an INI file for routine jobs. Run commands from the
+repository root on the `main-unified-lowsnr` branch. Submit from a login node;
+the script requests compute resources and activates your configured environment.
 
-For current retraining and prediction examples, use the
-[Perlmutter quick start](QUICKSTART.md). It specifies the code revision,
-smoothed low-S/N models and catalog-driven real-data workflow. The examples
-below also include older configurations.
+| Task | Configuration | Stages, in order |
+| --- | --- | --- |
+| CoLoRe mock prediction | [colore_mock.ini](examples/colore_mock.ini) | `prepare` → `predict` |
+| Observational-data prediction | [data.ini](examples/data.ini) | `prepare` → `predict` |
+| Retraining on a mock | [colore_mock.ini](examples/colore_mock.ini) | `prepare` → `shards` → `train` for each S/N bin |
 
-Single entrypoint for both mock and observational data. It handles:
-- sightline generation (from spectra FITS)
-- prediction (GPU by default)
-- DLA catalog generation
-- optional stacking of per-file catalogs
+See [retraining](README-training.md) for training commands and
+[CLI reference](CLI_REFERENCE.md) for individual scripts and manual CPU prediction.
 
-Main entrypoint:
-- `Run_DLAfinder/desi_DLAfinder_run.py`
+## Fill in your paths
 
-References:
-- training overview: `TRAINING_OVERVIEW.md`
-- retraining guide: `Run_DLAfinder/README-training.md`
+Copy a template to your own directory, outside the checkout. INI values are
+unquoted; put comments on separate lines starting with `#` or `;`.
+Replace each `DIR_*` token with your own absolute path:
 
-## What The Runner Does
+| INI section and key | What to provide |
+| --- | --- |
+| `[paths] spectra_root` | `DIR_MOCK_SPECTRA` or `DIR_DATA_SPECTRA`: the root above group/pixel directories |
+| `[paths] qso_catalog` | For data, `DIR_QSO_CATALOG/qso_catalog.fits`: replace directory and filename |
+| `[paths] run_root` | `DIR_OUTPUT/run_name`: a new writable output directory |
+| `[paths] conda_env` | `DIR_CONDA_ENV`: a working Conda environment directory |
+| `[models] low1`, `low2`, `mid` | `DIR_MODELS/...`: all three compatible checkpoint prefixes, without `.ckpt` |
+| `[slurm] cpu_account`, `gpu_account` | Your allocation accounts |
 
-1. Builds or loads a cached file list (`filelist_<tag>.npz`).
-2. Generates sightlines if `--generate-sightlines` is set.
-3. Runs prediction and writes per-file catalogs.
-4. Optionally stacks per-file catalogs into one FITS.
+`${SCRATCH}` and other `${VARIABLE}` references expand from your environment.
+Bare `DIR_*` tokens must be edited; they are not environment-variable references.
+Unknown keys and unfilled placeholders stop the command before job submission.
+Optional settings are listed in the [INI reference](CLI_REFERENCE.md#ini-settings).
 
-If you change data type or filename patterns, run once with `--rebuild-list`.
+Ask the maintainer for the scientific environment and checkpoint files you need.
+They are not included in Git, and `pip install -e .` alone does not install all
+runtime dependencies. Python 3.8+ with its standard library suffices to preview
+or submit jobs from the login node.
 
-## Preparations Before Running
+The templates select smoothed low1/low2 models with 600 × 4 inputs and a raw mid
+model with 400 × 1 inputs. Check checkpoint filenames against the files available
+to you. Each prefix needs its `.ckpt.meta`, `.ckpt.index` and `.ckpt.data-*` files.
 
-1. Clone repo and checkout the correct branch:
-
-```bash
-git clone https://github.com/cosmodesi/desi-dlas/
-cd desi-dlas
-git checkout main-unified-lowsnr
-```
-
-2. Create a GPU environment (choose your own path):
+## Run a CoLoRe mock
 
 ```bash
 module load python
-conda create -y -p /path/to/conda_envs/CNN_GPU python=3.10
-source activate /path/to/conda_envs/CNN_GPU
-pip install 'tensorflow[and-cuda]==2.15.*'
+cp Run_DLAfinder/examples/colore_mock.ini "$SCRATCH/colore_mock.ini"
+# Edit this copy before running the commands below.
+python3 Run_DLAfinder/run_workflow.py "$SCRATCH/colore_mock.ini" prepare
+python3 Run_DLAfinder/run_workflow.py "$SCRATCH/colore_mock.ini" prepare --submit
 ```
 
-3. Install desi-dlas dependencies:
+The first command prints the CPU job script without creating files. The second
+submits it and prints a job number. After it succeeds:
 
 ```bash
-pip install -e /path/to/desi-dlas
+python3 Run_DLAfinder/run_workflow.py "$SCRATCH/colore_mock.ini" predict --submit
 ```
 
-If you cannot install editable, set:
+Prepare your CoLoRe mock in the DESI spectra layout expected by this runner:
+
+```text
+DIR_MOCK_SPECTRA/
+  <group>/<pixel>/spectra-16-<pixel>.fits
+  <group>/<pixel>/zbest-16-<pixel>.fits
+  <group>/<pixel>/truth-16-<pixel>.fits
+```
+
+`prepare` reads these files and retains DLA truth labels. It does not generate
+a mock realization. Other mocks with this layout use the same template: change
+`spectra_root`, the `release` label and `run_root`. Keep separate output directories
+for different datasets.
+
+## Run observational data
 
 ```bash
-export PYTHONPATH=/path/to/desi-dlas:$PYTHONPATH
+cp Run_DLAfinder/examples/data.ini "$SCRATCH/dla_data.ini"
+# Fill paths and set release/survey/program/version for your dataset.
+python3 Run_DLAfinder/run_workflow.py "$SCRATCH/dla_data.ini" prepare --submit
+# After preparation succeeds:
+python3 Run_DLAfinder/run_workflow.py "$SCRATCH/dla_data.ini" predict --submit
 ```
 
-## Decide Your Run Settings
+Provide coadds under `<group>/<pixel>/coadd-<survey>-<program>-<pixel>.fits`
+and a compatible QSO catalog. Preparation matches selected TARGETIDs to the
+actual coadds. Defaults are `2.1 < z < 5.8`, `ZWARN == 0`, and `use_bal = false`.
+Enable `use_bal` only with the BAL columns required by the catalog selection.
+Use the same INI file for preparation and prediction.
 
-You need these choices for any run:
-- data type: `mock` or `data`
-- release label (used in cache tag and output naming)
-- spectra root (where input FITS live)
-- sightline root (where sightlines are written)
-- list cache root (where the file list cache is stored)
-- scratch output (optional; where predictions and catalogs are written)
+## Jobs, outputs and repeat runs
 
-Create (or confirm) these directories exist:
-- `--sightline-root`
-- `--list-cache-root`
-- `--scratch-out` (if used)
+Each `--submit` queues one job. To queue a stage before its prerequisite finishes,
+append `--after JOB_ID`, replacing `JOB_ID` with that prerequisite's printed
+job number. Slurm starts it only if the prerequisite succeeds.
 
-## Running
+Default resources are 64 CPU workers for `prepare`/`shards`, four GPUs for
+`predict`, and one GPU for each `train` job. All stages use one node per job.
+Adjust resources and wall times in `[slurm]` to fit your allocation and run.
+Use `squeue -u "$USER"` to check active jobs and inspect their exit status and logs.
 
-### Quick Start (Minimal Commands)
+| Path below `run_root` | Contents |
+| --- | --- |
+| `sightlines/` | Prepared sightlines |
+| `cache/` | Input file list shared by GPU tasks |
+| `catalogs/` | Predictions and per-file catalogs |
+| `dlacat.fits` | Combined raw CNN catalog |
+| `shards/`, `models/` | Training inputs and checkpoints |
+| `jobs/` | Submitted scripts, expanded INI files, Git commit/diff/status |
+| `logs/` | Batch logs and one log per GPU task |
+| `workflow_settings.ini` | Recorded run configuration |
 
-This is for running only one sightline or a small subset.
+Repeat `predict` with the same configuration to skip existing prediction files,
+repair missing per-file catalogs and rebuild the combined catalog. If the run
+records `prediction_failed.txt`, inspect the logs, fix the cause and use a new
+`run_root`: outputs from that failed attempt may be incomplete. Check warnings
+and catalog contents before scientific use, including targets absent from the
+input coadds. Local workflow tests do not establish end-to-end scientific validity.
 
-### Mock (only three required paths)
+Changes to data, selection, models or training settings require a new `run_root`.
+Resource and wall-time settings can change. Keep inputs, checkpoints and the
+checkout fixed while jobs are queued or running. Avoid concurrent jobs for the
+same stage/output directory; the three distinct training bins can run concurrently.
 
-Required paths:
-- `--spectra-root`: mock spectra root
-- `--sightline-root`: output sightlines root
-- `--list-cache-root`: cache directory (keeps startup fast)
+## Existing installations
 
-```bash
-python3 Run_DLAfinder/desi_DLAfinder_run.py \
-  --data-type mock \
-  --release <release_name> \
-  --spectra-root <mock_spectra_root> \
-  --sightline-root <sightline_output_root> \
-  --list-cache-root <list_cache_root> \
-  --generate-sightlines
-```
+With local changes saved, update this branch using
+`git pull --ff-only origin main-unified-lowsnr`. Any old edits to hardcoded input
+paths should move into your local INI file. The preparation scripts now require
+explicit input/output arguments when invoked directly.
 
-Optional:
-- `--scratch-out` to write predictions/catalogs to a separate location
-- `--batch-size` and `--max-windows` for GPU tuning (defaults: 512 / 16384)
+Older JSON configurations and run records remain readable for existing runs.
+New templates, job snapshots and run records use INI. Old checkpoint hyperparameter
+files keep their scientific file format and are not user workflow configurations.
 
-### Data (minimal + survey/program/version)
+The following filenames remain available:
 
-```bash
-python3 Run_DLAfinder/desi_DLAfinder_run.py \
-  --data-type data \
-  --release <release_name> --survey <survey> --program <program> --version <version> \
-  --spectra-root <data_spectra_root> \
-  --sightline-root <sightline_output_root> \
-  --list-cache-root <list_cache_root> \
-  --generate-sightlines
-```
+| Entry | Purpose |
+| --- | --- |
+| `run_workflow.py CONFIG.ini STAGE` | Current batch workflow |
+| `submit_desi_DLAfinder_run.sh CONFIG.ini` | Shell shortcut for `predict --submit` |
+| `submit_train_low.sh CONFIG.ini low1` | Shell shortcut for `train --bucket low1 --submit`; also accepts low2/mid |
+| `desi_DLAfinder_run.py` | Individual command-line runner |
+| `desi_DLAfinder_run_cpu.py` | Manual CPU prediction wrapper |
 
-Optional:
-- `--scratch-out` to write predictions/catalogs to a separate location
-- `--batch-size` and `--max-windows` for GPU tuning (defaults: 512 / 16384)
-
-### Interactive Node Example (Mock, 4 GPUs)
-
-You can run in an interactive node or save this block as a `.sh` script.
-
-```bash
-salloc -N 1 -C gpu -t 04:00:00 --gpus 4 --qos interactive --account desi_g
-
-module load python
-conda activate DIR_CONDA_ENV
-
-export OMP_NUM_THREADS=4
-export MKL_NUM_THREADS=4
-export TF_CPP_MIN_LOG_LEVEL=2
-ulimit -n 65535
-
-export RUNNER=DIR_REPO/Run_DLAfinder/desi_DLAfinder_run.py
-export SCR_OUT=DIR_OUTPUT
-
-# ---- Mock dataset ----
-DATA_TYPE=mock
-SPECTRA_ROOT=DIR_SACLAY_SPECTRA
-SIGHTLINE_ROOT=$SCR_OUT/sightlines
-LIST_CACHE_ROOT=$SCR_OUT/data
-DLACAT_ROOT=$SCR_OUT/dlacat
-export LIST_CACHE_ROOT=$SCR_OUT/data
-export DESIDLAS_CKPT_LOW1=DIR_MODELS/low1/current_199999
-export DESIDLAS_CKPT_LOW2=DIR_MODELS/low2/current_499999
-export DESIDLAS_CKPT_MID=DIR_MODELS/mid/current_460000
-RELEASE=y3_saclay
-SURVEY=
-PROGRAM=
-VERSION=
-
-# ---- Prediction settings ----
-BATCH_SIZE=512
-MAX_WINDOWS=16384
-
-# ---- Work range ----
-BASE_START=0
-GPU_PER_NODE=4
-
-# Option A (manual): set TOTAL explicitly
-TOTAL=1127
-
-# Option B (auto): infer TOTAL from latest filelist cache
-# Uncomment this block if you do not know TOTAL.
-# TOTAL=$(python3 - <<'PY'
-# import glob, os, numpy as np
-# root = os.environ.get("LIST_CACHE_ROOT", "")
-# files = sorted(glob.glob(os.path.join(root, "filelist_*.npz")), key=os.path.getmtime)
-# if not files:
-#     raise SystemExit("No list cache found in LIST_CACHE_ROOT. Run once with --rebuild-list.")
-# d = np.load(files[-1], allow_pickle=True)
-# print(len(d["spectra"]))
-# PY
-# )
-
-CHUNK=$(( (TOTAL + GPU_PER_NODE - 1) / GPU_PER_NODE ))
-export TOTAL CHUNK BASE_START GPU_PER_NODE
-
-echo "TOTAL=$TOTAL CHUNK=$CHUNK BASE_START=$BASE_START"
-
-srun --ntasks=${GPU_PER_NODE} --gpus-per-task=1 --cpus-per-task=4 \
---gpu-bind=single:1 --cpu-bind=cores \
---output="$SCR_OUT/log/dlaf_unified_%j_task%t.out" \
---error="$SCR_OUT/log/dlaf_unified_%j_task%t.err" bash -lc '
-echo "[task $SLURM_LOCALID] CUDA_VISIBLE_DEVICES=$CUDA_VISIBLE_DEVICES"
-
-upper=$(( BASE_START + TOTAL ))
-
-start=$(( BASE_START + SLURM_LOCALID * CHUNK ))
-end=$(( start + CHUNK ))
-
-if [ $start -ge $upper ]; then
-  echo "[GPU $SLURM_LOCALID] start=$start exceeds upper=$upper, skipping."
-  exit 0
-fi
-if [ $end -gt $upper ]; then
-  end=$upper
-fi
-len=$(( end - start ))
-
-echo "[GPU $SLURM_LOCALID] running range: [$start, $end) total $len"
-
-python3 '"$RUNNER"' \
-  --data-type '"$DATA_TYPE"' \
-  --spectra-root '"$SPECTRA_ROOT"' \
-  --sightline-root '"$SIGHTLINE_ROOT"' \
-  --list-cache-root '"$LIST_CACHE_ROOT"' \
-  --release '"$RELEASE"' \
-  --value $start --length $len \
-  --batch-size '"$BATCH_SIZE"' --max-windows '"$MAX_WINDOWS"' \
-  --scratch-out '"$DLACAT_ROOT"'
-'
-```
-
-### Submit Jobs (Batch)
-
-Use the [configuration-based submit command](WORKFLOW.md). The compatibility
-wrapper is `bash Run_DLAfinder/submit_desi_DLAfinder_run.sh CONFIG.json`;
-it calls `sbatch` itself and derives the file count from the configured input.
-
-## Path Conventions
-
-Mock (layout `k/j`):
-- spectra: `<spectra-root>/<k>/<j>/spectra-16-<j>.fits`
-- zbest: `<spectra-root>/<k>/<j>/zbest-16-<j>.fits`
-- sightlines: `<sightline-root>/<k>/<j>/sightlines-<j>.npy`
-- pred: `<scratch-out or sightline-root>/<k>/<j>/sightlines-pred_gpu-<j>.npy`
-- dlacat: `<scratch-out or sightline-root>/<k>/<j>/dlacat_gpu-<j>.fits`
-
-Data (layout `k`):
-- spectra: `<spectra-root>/<k>/<j>/spectra-main-dark-<j>.fits.gz`
-- zbest: `<spectra-root>/<k>/<j>/zbest-16-<j>.fits`
-- sightlines: `<sightline-root>/<k>/<j>-pre-sightlines.npy`
-- pred: `<scratch-out or sightline-root>/<k>/<j>-pre-sightlines-pred.npy`
-- dlacat: `<scratch-out or sightline-root>/<k>/<j>-dlacat.fits`
-
-If your filenames differ, override with the `--*-pattern` flags.
-
-## Stacking Catalogs After Running
-
-Enable stacking at the end of a run:
-
-```bash
---stack-dlacat --stack-scope all
-```
-
-Defaults:
-- output path: `<scratch-out or sightline-root>/dlacat.fits`
-- scope: `all` (use `--stack-scope range` to stack only the current chunk)
-
-## Parameters (Common)
-
-- `--data-type` `mock|data`
-- `--spectra-root` root directory of input spectra
-- `--sightline-root` root directory for generated sightlines
-- `--list-cache-root` directory for cached lists (required)
-- `--release`, `--survey`, `--program`, `--version` (cache tag components)
-- `--value` start index (default 0)
-- `--length` number of files (default: run to end)
-- `--batch-size`, `--max-windows` (GPU batch tuning; defaults: 512 / 16384)
-- `--scratch-out` alternate output root for predictions and catalogs
-- `--generate-sightlines` generate sightlines if missing
-- `--force-sightlines` always regenerate sightlines
-- `--cpu-only` disable GPU
-- `--stack-dlacat` stack per-file catalogs into one FITS
-- `--stack-output` output path for stacked catalog
-- `--stack-scope` `range|all`
-- `--skip-existing-pred` skip already-predicted files
-- `--fill-missing-dlacat` repair missing catalogs from existing predictions
-
-## Use Retrained Models (Optional)
-
-By default, prediction uses the legacy checkpoints. To switch to retrained models,
-set environment variables before running:
-
-```bash
-export DESIDLAS_CKPT_LOW1=DIR_MODELS/low1/current_199999
-export DESIDLAS_CKPT_LOW2=DIR_MODELS/low2/current_499999
-export DESIDLAS_CKPT_MID=DIR_MODELS/mid/current_460000
-```
-
-Unset them to return to the default models. If you are not on NERSC, you will
-need to set these explicitly.
-
-## Environment Variables (Common)
-- `DESIDLAS_CKPT_LOW1`, `DESIDLAS_CKPT_LOW2`, `DESIDLAS_CKPT_MID` override model checkpoints
-- `DESIDLAS_PEAK_THRESH` peak threshold (default 0.2)
-- `DESIDLAS_LEVEL` confidence level (default 0.5)
-- `DESIDLAS_FORCE_CPU=1` force CPU prediction
-- `DESIDLAS_CPU_WORKERS=<N>` CPU worker count for CPU prediction
-
-## Submit Script (GPU, 4 tasks)
-
-See the [collaborator workflow](WORKFLOW.md) for automatic file partitioning,
-per-task logs and catalog stacking. Its default is four tasks with one GPU each.
-
-## Tips
-
-- For A100 40GB, start with `--batch-size 512` and `--max-windows 16384`.
-- If you see out-of-memory, reduce `--max-windows` first.
-- If you have an existing `filelist_*.npz` in `--list-cache-root`, you can omit
-  `--spectra-root` unless you need to rebuild the list.
+Call the two shell shortcuts with `bash`; they call `sbatch` themselves.
+The older multi-node `submit_desi_DLAfinder_run_cpu.sh` is a manual template,
+not an INI entry point. Use the CLI reference for manual CPU work.
