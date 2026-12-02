@@ -1,5 +1,12 @@
 # Unified DESI DLA Finder Runner
 
+For batch jobs, start with the [collaborator workflow](WORKFLOW.md).
+
+For current retraining and prediction examples, use the
+[Perlmutter quick start](QUICKSTART.md). It specifies the code revision,
+smoothed low-S/N models and catalog-driven real-data workflow. The examples
+below also include older configurations.
+
 Single entrypoint for both mock and observational data. It handles:
 - sightline generation (from spectra FITS)
 - prediction (GPU by default)
@@ -29,7 +36,7 @@ If you change data type or filename patterns, run once with `--rebuild-list`.
 ```bash
 git clone https://github.com/cosmodesi/desi-dlas/
 cd desi-dlas
-git checkout main-unified
+git checkout main-unified-lowsnr
 ```
 
 2. Create a GPU environment (choose your own path):
@@ -209,8 +216,9 @@ python3 '"$RUNNER"' \
 
 ### Submit Jobs (Batch)
 
-Use `Run_DLAfinder/submit_desi_DLAfinder_run.sh` to run 4 tasks per node (1 GPU each).
-It splits the file list across tasks and writes per-task logs.
+Use the [configuration-based submit command](WORKFLOW.md). The compatibility
+wrapper is `bash Run_DLAfinder/submit_desi_DLAfinder_run.sh CONFIG.json`;
+it calls `sbatch` itself and derives the file count from the configured input.
 
 ## Path Conventions
 
@@ -285,8 +293,8 @@ need to set these explicitly.
 
 ## Submit Script (GPU, 4 tasks)
 
-Use `Run_DLAfinder/submit_desi_DLAfinder_run.sh` to run 4 tasks per node (1 GPU each).
-It splits the file list across tasks and writes per-task logs.
+See the [collaborator workflow](WORKFLOW.md) for automatic file partitioning,
+per-task logs and catalog stacking. Its default is four tasks with one GPU each.
 
 ## Tips
 

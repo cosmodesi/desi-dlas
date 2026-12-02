@@ -1,0 +1,19 @@
+{
+  "data_type": "mock",
+  "release": "saclay_y3_v475",
+  "spectra_root": "/global/cfs/cdirs/desicollab/mocks/lya_forest/develop/saclay/qq_desi_y3/v4.7.5/mock-0/juraLy8-124/spectra-16",
+  "run_root": "${SCRATCH}/dla_finder/saclay_y3_v475_v1",
+  "conda_env": "/global/cfs/cdirs/desi/users/tingtan/conda_envs/CNN_GPU",
+  "models": {
+    "low1": "/global/cfs/cdirs/desi/users/tingtan/DLA_finder/retraining/models/low1/current_199999",
+    "low2": "/global/cfs/cdirs/desi/users/tingtan/DLA_finder/retraining/models/low2/current_200000",
+    "mid": "/global/cfs/cdirs/desi/users/tingtan/DLA_finder/retraining/models/mid/current_460000"
+  },
+  "workers": 64,
+  "gpus": 4,
+  "cpu_account": "desi",
+  "gpu_account": "desi_g",
+  "cpu_time": "04:00:00",
+  "gpu_time": "04:00:00",
+  "train_time": "08:00:00"
+}
