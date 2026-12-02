@@ -3,48 +3,55 @@
 Find damped Lyα absorbers in DESI spectra with CNNs. Use the
 `main-unified-lowsnr` branch for mock prediction, observational data and retraining.
 
-[Run guide](Run_DLAfinder/README.md) ·
-[Retraining](Run_DLAfinder/README-training.md) ·
-[Model details](TRAINING_OVERVIEW.md)
+| Task | Commands |
+| --- | --- |
+| Run a CoLoRe mock | [Prepare sightlines and predict](Run_DLAfinder/README.md#colore-mock) |
+| Run observational data | [Select QSOs, prepare sightlines and predict](Run_DLAfinder/README.md#observational-data) |
+| Retrain low1, low2 and mid | [Training commands](Run_DLAfinder/README-training.md) |
+| Submit a four-GPU job | [Editable sbatch script](Run_DLAfinder/submit_desi_DLAfinder_run.sh) |
 
-## Start here: CoLoRe mock
-
-You need a NERSC allocation, a working scientific environment and compatible
-checkpoints. The example expects DESI-formatted mock spectra, zbest and truth
-FITS files in group/pixel directories. All site paths use `DIR_*` placeholders.
+## Get the code
 
 ```bash
 git clone --branch main-unified-lowsnr https://github.com/cosmodesi/desi-dlas.git
 cd desi-dlas
 module load python
-cp Run_DLAfinder/examples/colore_mock.ini "$SCRATCH/colore_mock.ini"
+conda activate DIR_CONDA_ENV
 ```
 
-Edit `$SCRATCH/colore_mock.ini`: fill your paths, check the checkpoint filenames
-and allocation accounts, and choose a new output directory. Then submit from
-the login node:
+Replace every `DIR_*` with your own absolute path. Use a working scientific
+environment and compatible checkpoints supplied by your team; neither is included
+in Git. `pip install -e .` alone does not install all runtime dependencies.
+Run preparation on allocated CPUs and prediction/training on allocated GPUs.
+
+## Example: predict prepared CoLoRe mock sightlines
+
+After [preparing the sightlines](Run_DLAfinder/README.md#colore-mock), run:
 
 ```bash
-# Prepare labelled sightlines on CPU.
-python3 Run_DLAfinder/run_workflow.py "$SCRATCH/colore_mock.ini" prepare --submit
-# After preparation succeeds, predict on GPUs and combine the catalogs.
-python3 Run_DLAfinder/run_workflow.py "$SCRATCH/colore_mock.ini" predict --submit
+export DESIDLAS_CKPT_LOW1=DIR_MODELS/low1/current_199999
+export DESIDLAS_CKPT_LOW2=DIR_MODELS/low2/current_200000
+export DESIDLAS_CKPT_MID=DIR_MODELS/mid/current_460000
+export DESIDLAS_LOW_SMOOTH=1
+
+python3 Run_DLAfinder/desi_DLAfinder_run.py \
+  --data-type mock \
+  --spectra-root DIR_MOCK_SPECTRA \
+  --sightline-root DIR_OUTPUT/colore_mock/sightlines \
+  --list-cache-root DIR_OUTPUT/colore_mock/data \
+  --release colore_mock --rebuild-list \
+  --value 0 --length 1 \
+  --batch-size 512 --max-windows 16384 \
+  --scratch-out DIR_OUTPUT/colore_mock/dlacat
 ```
 
-Omit `--submit` to preview a job. Jobs activate the configured environment,
-count input files and distribute prediction across the configured GPUs.
-The result is **`<run_root>/dlacat.fits`**, the raw CNN catalog; apply the
-separately trained NHI afterburner afterwards if needed.
+This processes the first file. Remove `--length 1` to process the full list, or
+set `--value` and `--length` for your own range. Edit paths, models and options
+directly in the commands or the `sbatch` examples.
 
-| Task | Where to start |
-| --- | --- |
-| Predict a CoLoRe mock | [Run guide](Run_DLAfinder/README.md#run-a-colore-mock) and [INI template](Run_DLAfinder/examples/colore_mock.ini) |
-| Predict observational data | [Data instructions](Run_DLAfinder/README.md#run-observational-data) and [INI template](Run_DLAfinder/examples/data.ini) |
-| Retrain low1, low2 and mid | [Training sequence and defaults](Run_DLAfinder/README-training.md) |
-| Run individual Python commands | [CLI reference](Run_DLAfinder/CLI_REFERENCE.md) |
-
-The submission workflow has local tests. An end-to-end Perlmutter run with
-the configured data, environment and checkpoints is still required.
+See the [run guide](Run_DLAfinder/README.md) for outputs, multi-GPU prediction
+and repeat runs, and the [model reference](TRAINING_OVERVIEW.md) for input
+dimensions and losses.
 
 ## Authors
 

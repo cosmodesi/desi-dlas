@@ -1,80 +1,128 @@
-# Retrain the low1, low2 and mid CNNs
+# Retrain low1, low2 and mid
 
-Use the [CoLoRe mock INI template](examples/colore_mock.ini), filled as described
-in the [run guide](README.md#fill-in-your-paths). The same sequence accepts other
-DESI-formatted mocks with spectra, zbest and truth files. Choose a new `run_root`
-for each training experiment.
+These commands follow the saved training recipes on `main-unified-lowsnr`.
+Replace `DIR_*` with absolute paths and edit the arguments for your experiment.
+Use allocated CPUs for preparation and a GPU for each training command.
 
-## Submit the stages
-
-Run from the repository root. Submit each next stage after its prerequisite
-succeeds, or add `--after JOB_ID` with the actual prerequisite job number.
+## Set paths
 
 ```bash
-cp Run_DLAfinder/examples/colore_mock.ini "$SCRATCH/retrain.ini"
-# Edit paths, allocation accounts and training settings first.
-python3 Run_DLAfinder/run_workflow.py "$SCRATCH/retrain.ini" prepare --submit
-# After prepare succeeds:
-python3 Run_DLAfinder/run_workflow.py "$SCRATCH/retrain.ini" shards --submit
-# After shards succeeds, these three jobs can run independently:
-python3 Run_DLAfinder/run_workflow.py "$SCRATCH/retrain.ini" train --bucket low1 --submit
-python3 Run_DLAfinder/run_workflow.py "$SCRATCH/retrain.ini" train --bucket low2 --submit
-python3 Run_DLAfinder/run_workflow.py "$SCRATCH/retrain.ini" train --bucket mid --submit
+module load python
+conda activate DIR_CONDA_ENV
+export REPO_DIR=DIR_REPO
+export SPECTRA_ROOT=DIR_MOCK_SPECTRA
+export TRAIN_ROOT=DIR_OUTPUT/retraining
+export PYTHONUNBUFFERED=1
+mkdir -p "$TRAIN_ROOT/log" "$TRAIN_ROOT/models/low1" \
+  "$TRAIN_ROOT/models/low2" "$TRAIN_ROOT/models/mid"
 ```
 
-`prepare` and `shards` use CPU workers. Each `train` job uses one GPU and writes
-its checkpoints, metrics and training log under `<run_root>/models/<bucket>/`.
-The three `[models]` paths are for prediction with existing checkpoints; fresh
-training writes new checkpoints below `run_root`. For training only, you can
-remove the entire `[models]` section instead of supplying existing checkpoints.
+Use a DESI-formatted mock, such as CoLoRe, with spectra, zbest and DLA truth
+files in `<group>/<pixel>/`. Truth files are needed for labelled training data.
+Choose a separate output directory when changing the input mock or sampling.
 
-## Current recipe
+## Prepare sightlines and shards
 
-| Setting | low1 | low2 | mid |
-| --- | --- | --- | --- |
-| S/N selection | 0 ≤ S/N < 1.5 | 1.5 ≤ S/N < 3 | S/N ≥ 3 |
-| Input | 600 pixels × 4 channels | 600 pixels × 4 channels | 400 pixels × 1 channel |
-| Channels | Raw + median widths 3, 7, 15 | Raw + median widths 3, 7, 15 | Raw |
-| Training steps | 200,000 | 500,000 | 800,000 |
-| Learning rate | 1e-5 | 1e-5 | 5e-5 |
-| Focal α | 0.5 | 0.5 | 0.25 |
-| Positive-label width fraction | 0.2 | 0.2 | 0.3 |
-| NHI center | 20.5 | 20.5 | 0 |
-| Offset / NHI loss weights | 0.1 / 5 | 0.1 / 5 | 1 / 1 |
+```bash
+python3 "$REPO_DIR/desidlas/training/make_sightlines_mock.py" \
+  --spectra-root "$SPECTRA_ROOT" \
+  --out-root "$TRAIN_ROOT/sightlines" \
+  --workers 128
 
-Shard preparation uses chunk size 200 and a target positive fraction of 0.5
-in each bin. Training uses focal γ = 2, positive weight 1, cosine decay over
-the configured training steps, 20,000 warm-up steps, minimum LR ratio 0.1 and
-gradient clipping at 5. The classifier loss weight is 1.
-
-Each bin uses a 20% validation split by shard file with seed 42. The wrapper
-requires at least five shard files per bin. This separates file lists; it does
-not establish an independent test sample or prove that sightline IDs cannot
-overlap across shards. These defaults are a training recipe, not an exact
-reconstruction of an existing checkpoint's training history.
-
-Edit steps and learning rate in the relevant INI section:
-
-```ini
-[training.low1]
-steps = 200000
-lr = 1e-5
+python3 "$REPO_DIR/desidlas/training/make_training_shards.py" \
+  --sightline-root "$TRAIN_ROOT/sightlines" \
+  --out-root "$TRAIN_ROOT/shards" \
+  --chunk-size 200 --workers 128 \
+  --low-min-s2n 0 --low-mid-s2n 1.5 \
+  --low-pos-frac 0.5 --mid-pos-frac 0.5 \
+  --low-pos-sample-percent 0.2 --low-smooth
 ```
 
-The workflow fixes the other recipe settings above. To experiment with different
-sampling or losses, use the [individual commands](CLI_REFERENCE.md) and record
-the changed options. Model architecture and source references are in the
-[model overview](../TRAINING_OVERVIEW.md).
+Wait for each command to finish successfully before starting the next. Adjust
+`--workers` to your allocation. Sightline generation skips existing output files.
+If you already have labelled sightlines, point `--sightline-root` at them and
+start with shard preparation.
 
-## Continue training or use new models
+## Train low1
 
-The batch wrapper starts fresh models and refuses a nonempty model output
-directory. To continue a checkpoint, use `training.py -l PREFIX` as described in
-the [CLI reference](CLI_REFERENCE.md#continue-a-training-checkpoint). Supply the
-same input dimensions and training settings; `--training-iters` counts additional
-steps for that invocation.
+```bash
+cd "$TRAIN_ROOT/models/low1"
+python3 "$REPO_DIR/desidlas/training/training.py" \
+  -r "$TRAIN_ROOT/shards/low1/*_*.npy" \
+  -e "$TRAIN_ROOT/shards/low1/*_*.npy" \
+  -c "$TRAIN_ROOT/models/low1/current" \
+  -o "$TRAIN_ROOT/models/low1/batch_results.csv" \
+  -t 600 -m 4 --split 0.2 \
+  --training-iters 200000 --learning-rate 1e-5 --pos-weight 1.0 \
+  --use-focal --focal-gamma 2.0 --focal-alpha 0.5 \
+  --lr-decay-steps 200000 --lr-warmup-steps 20000 --lr-min-ratio 0.1 \
+  --clip-norm 5.0 --coldensity-center 20.5 \
+  --offset-loss-weight 0.1 --coldensity-loss-weight 5.0 \
+  > "$TRAIN_ROOT/log/low1_train_lowsnr.out" 2>&1
+```
 
-For prediction with new checkpoints, copy your INI file, set all three `[models]`
-prefixes to the saved models and choose a new `run_root`. The workflow configures
-600 × 4 low-bin inputs and 400 × 1 mid inputs. Check that your models match these
-dimensions. Checkpoints trained with other dimensions need the manual interface.
+## Train low2
+
+```bash
+cd "$TRAIN_ROOT/models/low2"
+python3 "$REPO_DIR/desidlas/training/training.py" \
+  -r "$TRAIN_ROOT/shards/low2/*_*.npy" \
+  -e "$TRAIN_ROOT/shards/low2/*_*.npy" \
+  -c "$TRAIN_ROOT/models/low2/current" \
+  -o "$TRAIN_ROOT/models/low2/batch_results.csv" \
+  -t 600 -m 4 --split 0.2 \
+  --training-iters 500000 --learning-rate 1e-5 --pos-weight 1.0 \
+  --use-focal --focal-gamma 2.0 --focal-alpha 0.5 \
+  --lr-decay-steps 500000 --lr-warmup-steps 20000 --lr-min-ratio 0.1 \
+  --clip-norm 5.0 --coldensity-center 20.5 \
+  --offset-loss-weight 0.1 --coldensity-loss-weight 5.0 \
+  > "$TRAIN_ROOT/log/low2_train_lowsnr.out" 2>&1
+```
+
+## Train mid
+
+```bash
+cd "$TRAIN_ROOT/models/mid"
+python3 "$REPO_DIR/desidlas/training/training.py" \
+  -r "$TRAIN_ROOT/shards/mid/*_*.npy" \
+  -e "$TRAIN_ROOT/shards/mid/*_*.npy" \
+  -c "$TRAIN_ROOT/models/mid/current" \
+  -o "$TRAIN_ROOT/models/mid/batch_results.csv" \
+  -t 400 -m 1 --split 0.2 \
+  --training-iters 800000 --learning-rate 5e-5 \
+  --use-focal --focal-gamma 2.0 --focal-alpha 0.25 \
+  --lr-decay-steps 800000 --lr-warmup-steps 20000 --lr-min-ratio 0.1 \
+  --clip-norm 5.0 \
+  > "$TRAIN_ROOT/log/mid_train.out" 2>&1
+```
+
+The low1/low2 commands use the latest saved smoothed low-S/N recipe. The mid
+command is the saved 800,000-step recipe; its later 300,000-step variant kept
+`--lr-decay-steps 800000`. Choose the run length for your experiment. These
+commands do not reconstruct the full training history of the example checkpoints.
+
+The quoted globs are expanded by the training script. With `--split 0.2`, it
+splits the files matched by `-r` into training and validation sets with default
+seed 42, overriding `-e`. This is a split by shard file, not an independent mock
+test. The separate working directories and `-o` paths keep training logs and
+CSV output from different bins from overwriting one another.
+
+For batch submission, edit [submit_train_low.sh](submit_train_low.sh) and call
+`sbatch` on your copy. It contains the same low1 command. For low2, change
+`BIN=low2` and `TRAINING_ITERS=500000`. To submit mid, use the mid command above
+inside a GPU job. Adjust the account, resources, wall time and log paths.
+
+## Continue training and use new checkpoints
+
+To load an existing model, add `-l DIR_MODELS/low1/current_199999` to the matching
+training command. Keep its input dimensions and loss settings, and choose a
+new output prefix with `-c`. `--training-iters` is the number of loop iterations
+for this invocation; saved step suffixes restart from zero.
+
+For prediction, set `DESIDLAS_CKPT_LOW1`, `DESIDLAS_CKPT_LOW2` and
+`DESIDLAS_CKPT_MID` to the selected checkpoint prefixes, without `.ckpt`.
+Keep `DESIDLAS_LOW_SMOOTH=1` for the 600 × 4 low-bin models trained here.
+The 500,000-step low2 training recipe and the `current_200000` low2 checkpoint
+in the prediction example are separate choices; select checkpoints using your
+validation results. See the [run commands](README.md) and
+[model reference](../TRAINING_OVERVIEW.md) for details.
